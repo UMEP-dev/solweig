@@ -31,7 +31,10 @@ CACHE_METADATA_FILE = "cache_meta.json"
 #
 # "2" (0.1.0b105): forces one full prepare() after the upgrade, so that the
 # SVF cache is validated again and the vegetation revision below is applied.
-PREPARE_FINGERPRINT_VERSION = "2"
+#
+# "3" (0.1.0b106): preprocess() keeps low trunks and fills nodata in a
+# relative canopy raster with zero, so the cleaned rasters are rebuilt.
+PREPARE_FINGERPRINT_VERSION = "3"
 
 # Revision of the cached SVF and shadow matrices. Bump it when a fix changes
 # what the computation returns for the same inputs. Only caches computed with
@@ -42,7 +45,12 @@ PREPARE_FINGERPRINT_VERSION = "2"
 # version on the GPU holds wrong ``svf_veg*`` fields and vegetation shadow
 # matrices. The metadata does not record which path wrote a cache, so every
 # vegetated cache below this revision is recomputed once.
-CACHE_VERSION = "1.1"
+#
+# "1.2" (0.1.0b106): preprocess() changed the trunk layer (low trunks keep
+# their height) and the canopy layer where a relative raster had nodata. The
+# cache is validated on the rasters as loaded, before preprocess(), so the
+# hashes do not see either change.
+CACHE_VERSION = "1.2"
 
 
 def pixel_size_tag(pixel_size: float) -> str:

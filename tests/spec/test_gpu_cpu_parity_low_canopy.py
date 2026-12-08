@@ -1,16 +1,19 @@
-"""GPU vs CPU parity for low canopies (trunk below ``min_object_height``).
+"""GPU vs CPU parity for canopies without a trunk and for low canopies.
 
-``SurfaceData.preprocess`` sets the trunk (TDSM) to NaN where it is less than
-``max(0.1, min_object_height)`` above ground. With the default trunk ratio of
-0.25 this applies to every canopy below 4 m. The CPU path treats a NaN trunk
-as "below the target" in the pergola test; the GPU shader used to skip such
-canopies entirely. The scenes in ``test_gpu_cpu_parity.py`` use 4-6 m
-canopies (trunks >= 1 m), so they did not cover this case.
+``SurfaceData.preprocess`` sets the trunk (TDSM) to NaN where a canopy has no
+trunk (a trunk height of zero: a bush). The CPU path treats a NaN trunk as
+"below the target" in the pergola test; the GPU shader used to skip such
+canopies entirely (issue 16). Up to b105 the trunk was also set to NaN where
+it was below ``min_object_height``, which with the default trunk ratio of
+0.25 was every canopy below 4 m; since b106 a low trunk keeps its height. The
+scenes in ``test_gpu_cpu_parity.py`` use 4-6 m canopies with trunks of 1 m or
+more, so they cover neither case.
 
-The scene mixes low (1.5-3.5 m) and taller (5-6 m) canopies next to
-buildings, so the per-timestep shadows, the wall outputs (vegetation shadow
-on walls via the propagated vegetation height) and the SVF are all exercised.
-Tolerances are tight: both paths implement the same discrete ray march.
+The scene mixes two canopies without a trunk, one low canopy with a low
+trunk (3 m, trunk 0.75 m) and one taller canopy (5-6 m) next to buildings, so
+the per-timestep shadows, the wall outputs (vegetation shadow on walls via
+the propagated vegetation height) and the SVF are all exercised. Tolerances
+are tight: both paths implement the same discrete ray march.
 """
 
 from __future__ import annotations
@@ -31,16 +34,22 @@ def _scene():
     dsm[15:30, 15:30] = 8.0
     dsm[35:50, 35:50] = 12.0
     cdsm = np.zeros(SHAPE, dtype=np.float32)
-    # Low canopies (trunk = 0.25 * height < 1 m -> NaN after preprocess)
+    # Low canopies
     cdsm[45:55, 5:15] = 1.5 + rng.uniform(0, 2, (10, 10)).astype(np.float32)
     cdsm[31:34, 18:28] = 2.0 + rng.uniform(0, 1.5, (3, 10)).astype(np.float32)
     cdsm[5:9, 40:44] = 3.0
-    # Taller canopy (trunk >= 1 m stays finite)
+    # Taller canopy
     cdsm[5:12, 5:12] = 5.0 + rng.uniform(0, 1, (7, 7)).astype(np.float32)
-    s = SurfaceData(dsm=dsm, cdsm=cdsm, pixel_size=1.0)
+    # Trunk heights: a quarter of the canopy, and none under the first two
+    # low canopies (bushes), which become NaN in preprocess.
+    tdsm = cdsm * np.float32(0.25)
+    tdsm[45:55, 5:15] = 0.0
+    tdsm[31:34, 18:28] = 0.0
+    s = SurfaceData(dsm=dsm, cdsm=cdsm, tdsm=tdsm, pixel_size=1.0)
     s.preprocess()
     assert s.tdsm is not None
-    assert np.isnan(s.tdsm[45:55, 5:15]).any(), "scene must contain NaN trunks"
+    assert np.isnan(s.tdsm[45:55, 5:15]).all(), "canopies without a trunk must have NaN trunks"
+    assert np.isfinite(s.tdsm[5:9, 40:44]).all(), "a low trunk must keep its height"
     return s
 
 

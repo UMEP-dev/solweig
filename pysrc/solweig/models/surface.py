@@ -1334,8 +1334,18 @@ class SurfaceData:
             if do_tdsm_abs and self.tdsm is not None:
                 tdsm = self.tdsm[r0:r1]
                 tdsm_rel = np.where(np.isnan(tdsm), zero32, tdsm)
-                tdsm_abs = np.where(~np.isnan(base), base + tdsm_rel, nan32)
-                tdsm_abs = np.where(tdsm_abs - base < threshold, nan32, tdsm_abs)
+                # A trunk keeps its height however low it is, as in the
+                # reference runner (`vegdsm2 = vegdsm * trunkratio + dsm`,
+                # cleared only where it equals the DSM). The object-height
+                # threshold applies to the canopy alone: until b105 it was
+                # applied here too, which removed the trunk of every canopy
+                # below threshold / trunk_ratio (4 m by default) and shaded
+                # the ground under it as if the canopy reached the ground.
+                # A trunk of zero under a canopy (a bush) still becomes NaN,
+                # which the shadow march reads as "no trunk zone".
+                tdsm_abs = np.where(tdsm_rel > 0, base + tdsm_rel, nan32)
+                if self.cdsm is not None:
+                    tdsm_abs = np.where(np.isnan(self.cdsm[r0:r1]), nan32, tdsm_abs)
                 tdsm[:] = tdsm_abs
             # Step 5: clear canopy (and trunk) below the DSM surface
             if do_canopy_clear and self.cdsm is not None:
@@ -1498,11 +1508,13 @@ class SurfaceData:
 
         Fill rules:
             - DSM NaN  → DEM value  (if DEM provided, else left as NaN)
-            - CDSM NaN → base value (DEM if available, else DSM)
-            - TDSM NaN → base value (DEM if available, else DSM)
+            - CDSM NaN → base value (DEM if available, else DSM) when the
+              layer is absolute, zero when it is relative
+            - TDSM NaN → as CDSM
             - DEM NaN  → not filled (DEM is the ground-truth baseline)
 
-        Works identically for relative and absolute height conventions.
+        "At ground" is the base value for an absolute layer and zero for a
+        layer flagged as relative (``cdsm_relative`` / ``tdsm_relative``).
 
         Args:
             tolerance: Height difference (m) below which a surface pixel
@@ -1544,13 +1556,29 @@ class SurfaceData:
             arr = getattr(self, attr)
             if arr is None:
                 continue
+            # A layer still flagged as relative holds heights above ground, so
+            # "ground level" is zero for it, not the terrain elevation. Until
+            # b105 a relative layer was filled with the elevation as well, and
+            # preprocess() then read that elevation as a canopy height: on
+            # terrain at 50 m a nodata pixel became a 50 m canopy, and a
+            # canopy whose height was within the tolerance of the elevation
+            # was set to it.
+            is_relative = bool(getattr(self, f"{attr}_relative"))
             n = 0
             for r0 in range(0, rows, block):
                 r1 = min(r0 + block, rows)
                 a = arr[r0:r1]
-                b = dem_arr[r0:r1] if dem_arr is not None else self.dsm[r0:r1]
                 nan_mask = np.isnan(a)
                 nb = int(nan_mask.sum())
+                if is_relative:
+                    if nb:
+                        n += nb
+                        a[nan_mask] = 0.0
+                    near_ground = np.abs(a) < tol
+                    if near_ground.any():
+                        a[near_ground] = 0.0
+                    continue
+                b = dem_arr[r0:r1] if dem_arr is not None else self.dsm[r0:r1]
                 if nb:
                     n += nb
                     a[nan_mask] = b[nan_mask]
@@ -1558,7 +1586,8 @@ class SurfaceData:
                 if near_ground.any():
                     a[near_ground] = b[near_ground]
             if n:
-                logger.info(f"  Filled {n} NaN {attr.upper()} pixels with {base_label}")
+                fill_label = "zero (no canopy)" if is_relative else base_label
+                logger.info(f"  Filled {n} NaN {attr.upper()} pixels with {fill_label}")
 
         self._flush_memmap_layers()
         self._nan_filled = True
