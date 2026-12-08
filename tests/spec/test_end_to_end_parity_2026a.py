@@ -44,17 +44,18 @@ and this package with 273.15; the 0.05 degC offset is removed from the
 reference before comparing.
 
 Kdown, Kup, Ldown, Lup, the shadow mask and the ground temperature agree at
-every timestep of both series. Two differences remain in Tmrt, recorded as
-strict xfails (measured 2026-11-20). Neither is specific to the ground scheme:
-both sit in code that the path without the scheme also runs.
+every timestep of both series. One difference remains in Tmrt, recorded as a
+strict xfail (measured 2026-11-20). It is not specific to the ground scheme:
+it sits in code that the path without the scheme also runs.
 
-1. Clearness index above one. The reference function limits the clearness
-   index to one in daytime (``Solweig_2026a_calc``, ``if (CI > 1) or (CI ==
-   np.inf): CI = 1``) before ``Lside_veg_v2026`` weights the sky longwave with
-   ``1 - CI``. The package ``Weather.clearness_index`` keeps the value that
-   ``clearnessindex_2013b`` returns (1.026 and 1.037 at 07:00 and 08:00 of the
-   morning series), and ``lside_veg_variant_pure`` uses it as it is. Tmrt is up
-   to 0.16 degC lower in the package.
+1. Clearness index above one (closed in b106). The reference function limits
+   the clearness index to one in daytime (``Solweig_2026a_calc``, ``if (CI >
+   1) or (CI == np.inf): CI = 1``) before ``Lside_veg_v2026`` weights the sky
+   longwave with ``1 - CI``. Until b105 the package ``Weather.clearness_index``
+   kept the value that ``clearnessindex_2013b`` returns (1.026 and 1.037 at
+   07:00 and 08:00 of the morning series) and Tmrt was up to 0.16 degC lower.
+   ``Weather.compute_derived`` now applies the same limit, and the two
+   expected failures were removed.
 2. Wall shade fraction below 3 degrees of sun altitude. The package
    ``cylindric_wedge_pure_masked`` returns one for every pixel when the sun is
    lower than 3 degrees; the reference ``cylindric_wedge`` has no such limit
@@ -553,13 +554,10 @@ def _cases(series_names: tuple[str, ...], known: dict[tuple[str, int, str], str]
     return cases
 
 
-CLEARNESS = "clearness index above one (package) against limited to one (reference function)"
 LOW_SUN = "wall shade fraction of one below 3 degrees of sun altitude (package) against computed (reference)"
 
 # Keyed by series, hour label and output.
 AS_RUNNER = {
-    ("morning", 7, "tmrt"): f"max 0.11, mean 0.08 degC: {CLEARNESS}",
-    ("morning", 8, "tmrt"): f"max 0.16, mean 0.11 degC: {CLEARNESS}",
     ("evening", 21, "tmrt"): f"max 0.27, mean 0.03 degC: {LOW_SUN}",
 }
 

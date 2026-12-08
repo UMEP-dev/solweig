@@ -33,6 +33,22 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+def _limit_clearness_index(ci: float) -> float:
+    """Limit a daytime clearness index to one, as the reference does.
+
+    ``clearnessindex_2013b`` can return a value above one (measured global
+    radiation above the clear-sky estimate) or infinity. The reference
+    ``Solweig_2025a_calc`` and ``Solweig_2026a_calc`` set both to one before
+    any use (``if (CI > 1) or (CI == np.inf): CI = 1``). Until b105 the
+    package limited it only where the ground temperature uses it, and the
+    side longwave, which weights the sky term with ``1 - CI``, received the
+    unlimited value (Tmrt up to 0.16 °C lower than the reference).
+    """
+    if ci > 1.0 or np.isinf(ci):
+        return 1.0
+    return float(ci)
+
+
 # Module-level cache for altmax: keyed by (date, lat, lon, utc_offset) to
 # avoid repeating the expensive 96-iteration sun position loop for every
 # timestep on the same day.
@@ -250,6 +266,7 @@ class Weather:
                     self.pressure,
                 )
                 _, self.clearness_index, _, _, _ = result
+                self.clearness_index = _limit_clearness_index(self.clearness_index)
             else:
                 # Night/no-radiation: CI is undefined.  Use 1.0 ("clear")
                 # so the Ldown cloud-correction branch (ci < 0.95) is NOT
@@ -270,6 +287,7 @@ class Weather:
             )
             # clearnessindex_2013b returns: (I0, CI, Kt, I0_et, diff_et)
             _, self.clearness_index, kt, _, _ = result
+            self.clearness_index = _limit_clearness_index(self.clearness_index)
 
             # Use Reindl model for diffuse fraction
             self.direct_rad, self.diffuse_rad = diffusefraction(
