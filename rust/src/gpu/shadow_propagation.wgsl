@@ -75,6 +75,21 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         return;
     }
     
+    // Zenith (altitude >= 89.5 deg): no obstruction, as in the CPU path
+    // (calculate_shadows_rust returns all-sunlit). Needed because the march
+    // starts at index 0 (dz = 0), and dispatch_shadow_and_accumulate_svf has
+    // no zenith shortcut of its own.
+    if (params.altitude_rad >= 1.5620697) {
+        bldg_shadow[target_idx] = 1.0;
+        propagated_bldg_height[target_idx] = target_dsm_height;
+        if (params.has_veg != 0u) {
+            veg_shadow[target_idx] = 1.0;
+            propagated_veg_height[target_idx] = 0.0;
+            veg_blocks_bldg_shadow[target_idx] = 1.0;
+        }
+        return;
+    }
+
     // Initialize building shadow
     var is_bldg_shadowed = 0.0;
     var max_propagated_bldg_height = target_dsm_height;
@@ -89,7 +104,11 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         if (bush_val > 1.0) {
             veg_sh_value = 1.0;
         }
-        max_propagated_veg_height = veg_canopy_dsm[target_idx];
+        // Pixels without canopy hold NaN after preprocess. Start below any
+        // height instead: the CPU path uses f32::max, which ignores NaN, while
+        // `shifted > NaN` is always false here and would keep NaN forever.
+        let own_canopy = veg_canopy_dsm[target_idx];
+        max_propagated_veg_height = select(-3.0e38, own_canopy, own_canopy == own_canopy);
     }
     
     // Determine step direction based on azimuth
@@ -103,10 +122,20 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let ds_cos = abs(1.0 / params.cos_azimuth);
     
     // Ray march from shadow source
-    var index = 1.0;
+    // Start at index 0 like the CPU path: the target pixel itself (dz = 0) is
+    // tested too, so a pixel under its own canopy is shaded even when no
+    // neighbouring canopy lies towards the sun.
+    var index = 0.0;
     var prev_dz = 0.0;
     
     while (index <= params.max_index) {
+        // Height cut-off on the previous step's dz, as in the CPU loop
+        // (while ... && max_local_dsm_ht >= dz): the first step beyond the
+        // cut-off is still evaluated, because its pergola test also uses
+        // prev_dz and can still find vegetation shadow.
+        if (prev_dz > params.max_local_dsm_ht) {
+            break;
+        }
         var dx: f32;
         var dy: f32;
         var ds: f32;
@@ -131,10 +160,6 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             break;
         }
 
-        // Check if dz exceeds maximum height
-        if (dz > params.max_local_dsm_ht) {
-            break;
-        }
         
         // Calculate source pixel position
         let source_row = target_row + i32(round(dx));
@@ -175,8 +200,11 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let source_veg_canopy = veg_canopy_dsm[source_idx];
             let source_veg_trunk = veg_trunk_dsm[source_idx];
             
-            // Skip NaN vegetation
-            if (source_veg_canopy == source_veg_canopy && source_veg_trunk == source_veg_trunk) {
+            // Skip only NaN canopy. A NaN trunk (preprocess sets trunks below
+            // min_object_height to NaN) must not drop the canopy: as on the CPU
+            // path, the two trunk comparisons then simply count as false.
+            if (source_veg_canopy == source_veg_canopy) {
+                let trunk_ok = source_veg_trunk == source_veg_trunk;
                 let shifted_veg_canopy = source_veg_canopy - dz;
                 let shifted_veg_trunk = source_veg_trunk - dz;
                 let prev_shifted_veg_canopy = source_veg_canopy - prev_dz;
@@ -190,9 +218,9 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
                 // Pergola shadow logic
                 var cond_count = 0.0;
                 if (shifted_veg_canopy > target_dsm_height) { cond_count += 1.0; }
-                if (shifted_veg_trunk > target_dsm_height) { cond_count += 1.0; }
+                if (trunk_ok && shifted_veg_trunk > target_dsm_height) { cond_count += 1.0; }
                 if (prev_shifted_veg_canopy > target_dsm_height) { cond_count += 1.0; }
-                if (prev_shifted_veg_trunk > target_dsm_height) { cond_count += 1.0; }
+                if (trunk_ok && prev_shifted_veg_trunk > target_dsm_height) { cond_count += 1.0; }
                 
                 if (cond_count > 0.0 && cond_count < 4.0) {
                     veg_sh_value = max(veg_sh_value, 1.0);
