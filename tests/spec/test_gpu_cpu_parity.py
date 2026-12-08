@@ -139,15 +139,16 @@ def test_shadow_field_gpu_vs_cpu_match(location, noon_weather, tmp_path: Path):
         solweig.enable_gpu()  # restore for subsequent tests
 
     # --- Compare ---
-    # Tmrt: f32 accumulation differences across two paths through SVF /
-    # shadow / radiation; 0.5 °C is the same tolerance the aniso parity
-    # test uses and is well under any physically meaningful difference.
+    # Tmrt: the two paths give the same field on this scene (measured
+    # difference 0.0 on Metal since the b105 shader fix). 0.01 °C leaves room
+    # for f32 differences on other GPU backends. The tolerance was 0.5 °C
+    # before b105, which let a missing vegetation shadow pass (issue #16).
     assert tmrt_gpu.shape == tmrt_cpu.shape
     np.testing.assert_allclose(
         tmrt_gpu,
         tmrt_cpu,
-        rtol=1e-3,
-        atol=0.5,
+        rtol=0,
+        atol=0.01,
         err_msg="Tmrt differs between GPU and CPU shadow paths",
     )
     # Shadow grid is 0..1; tighter tolerance.
@@ -204,39 +205,21 @@ def test_svf_arrays_gpu_vs_cpu_match():
     # Compare every SVF field — the canonical svf plus directional /
     # vegetation / aveg variants.
     #
-    # === Tolerance characterisation (measured on 60×60 fixture) ===
+    # Both paths run the same discrete ray march and give the same per-patch
+    # shadow mask, so every field agrees (measured difference 0.0 on Metal
+    # for all fifteen fields since the b105 shader fix).
     #
-    # * Building fields (`svf*`): BYTE-IDENTICAL between CPU and GPU.
-    #   Both paths produce the same per-patch shadow boolean, so the
-    #   accumulation sums to identical f32 values.
-    #
-    # * Veg-blocks-building fields (`svf_aveg*`): BYTE-IDENTICAL.
-    #
-    # * Vegetation-only fields (`svf_veg*`): drift up to 0.042 absolute
-    #   in <1% of pixels, exclusively at canopy-edge pixels (one ring
-    #   of pixels immediately outside the CDSM footprint where rays at
-    #   low-altitude patches graze the canopy boundary). Observed diff
-    #   values cluster at exact multiples of the per-patch weight
-    #   (~0.012, ~0.024, ~0.042 = 1, 2, or 3 patches disagreeing
-    #   per pixel).
-    #
-    # Root cause: the CPU `calculate_shadows_rust` and GPU
-    # `compute_shadows_for_svf` are independent implementations of the
-    # same shadow-propagation physics. At canopy edges, f32 precision
-    # in the ray-cast inner loop means a small number of low-altitude
-    # patches land on different sides of the visible/blocked boundary
-    # between the two paths. Both are correct to their own f32
-    # precision; making them bit-identical would require re-implementing
-    # one to mirror the other's accumulation order. The propagated
-    # Tmrt difference is below 0.5 °C (verified by
-    # `test_shadow_field_gpu_vs_cpu_match`), well under any physically
-    # meaningful threshold.
-    #
-    # The looser tolerance below accepts that documented drift while
-    # still catching new regressions (e.g. shader bugs that affect
-    # many pixels or shift values by >5%).
-    bldg_fields = ("svf", "svf_north", "svf_east", "svf_south", "svf_west")
-    veg_fields = (
+    # Before b105 the vegetation fields (`svf_veg*`) differed by up to 0.042
+    # at canopy-edge pixels, in steps of one patch weight, and this test
+    # accepted that as f32 drift. It was the shader's march differing from the
+    # CPU's (start index and height cut-off, issue #16). A difference of one
+    # patch weight between the paths is a bug in one of them.
+    fields = (
+        "svf",
+        "svf_north",
+        "svf_east",
+        "svf_south",
+        "svf_west",
         "svf_veg",
         "svf_veg_north",
         "svf_veg_east",
@@ -248,30 +231,13 @@ def test_svf_arrays_gpu_vs_cpu_match():
         "svf_aveg_south",
         "svf_aveg_west",
     )
-    for field in bldg_fields:
-        gpu_arr = getattr(s_gpu.svf, field)
-        cpu_arr = getattr(s_cpu.svf, field)
+    for field in fields:
         np.testing.assert_allclose(
-            gpu_arr,
-            cpu_arr,
-            rtol=1e-3,
-            atol=2e-3,
-            err_msg=f"Building-SVF field {field!r} differs between GPU and CPU paths",
-        )
-    for field in veg_fields:
-        gpu_arr = getattr(s_gpu.svf, field)
-        cpu_arr = getattr(s_cpu.svf, field)
-        # Accept up to 0.03 absolute drift on individual pixels; require
-        # the bulk of the array (>98%) to be within the tight tolerance.
-        diff = np.abs(gpu_arr - cpu_arr)
-        assert diff.max() < 0.05, (
-            f"Veg-SVF field {field!r}: max GPU/CPU diff {diff.max():.4f} "
-            "exceeds documented edge-pixel tolerance of 0.05."
-        )
-        tight = diff <= 5e-3
-        assert tight.mean() > 0.95, (
-            f"Veg-SVF field {field!r}: only {tight.mean() * 100:.1f}% of pixels "
-            "agree within 5e-3; bulk drift suggests a real regression."
+            getattr(s_gpu.svf, field),
+            getattr(s_cpu.svf, field),
+            rtol=0,
+            atol=1e-4,
+            err_msg=f"SVF field {field!r} differs between GPU and CPU paths",
         )
 
 

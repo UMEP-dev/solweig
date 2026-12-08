@@ -28,7 +28,21 @@ CACHE_METADATA_FILE = "cache_meta.json"
 # changes (e.g. adding a new kwarg to the comparison, switching from
 # mtime+size to content hashing). Old fingerprints with a different version
 # are treated as an immediate mismatch so unknown formats fail safe.
-PREPARE_FINGERPRINT_VERSION = "1"
+#
+# "2" (0.1.0b105): forces one full prepare() after the upgrade, so that the
+# SVF cache is validated again and the vegetation revision below is applied.
+PREPARE_FINGERPRINT_VERSION = "2"
+
+# Revision of the cached SVF and shadow matrices. Bump it when a fix changes
+# what the computation returns for the same inputs. Only caches computed with
+# vegetation are compared on it (see ``CacheMetadata.matches``).
+#
+# "1.1" (0.1.0b105): the GPU shadow shader dropped vegetation shadow that the
+# CPU path casts (issue 16), so a vegetated cache written by an earlier
+# version on the GPU holds wrong ``svf_veg*`` fields and vegetation shadow
+# matrices. The metadata does not record which path wrote a cache, so every
+# vegetated cache below this revision is recomputed once.
+CACHE_VERSION = "1.1"
 
 
 def pixel_size_tag(pixel_size: float) -> str:
@@ -116,6 +130,10 @@ class CacheMetadata:
     sample 10,000). They are compared only when the stored metadata carries
     them, so caches written up to 0.1.0b97 keep validating on the sampled
     hash alone instead of forcing a recompute.
+
+    ``version`` is the cache revision (``CACHE_VERSION``). It is compared only
+    for caches computed with vegetation (``tdsm_hash`` set). Wall caches and
+    SVF caches without vegetation validate across revisions.
     """
 
     dsm_hash: str
@@ -123,7 +141,7 @@ class CacheMetadata:
     pixel_size: float
     cdsm_hash: str | None = None
     tdsm_hash: str | None = None
-    version: str = "1.0"
+    version: str = CACHE_VERSION
     dsm_content_hash: str | None = None
     cdsm_content_hash: str | None = None
     tdsm_content_hash: str | None = None
@@ -190,6 +208,8 @@ class CacheMetadata:
             and self.cdsm_hash == other.cdsm_hash
             and self.tdsm_hash == other.tdsm_hash
         ):
+            return False
+        if self.tdsm_hash is not None and self.version != other.version:
             return False
         for name in ("dsm_content_hash", "cdsm_content_hash", "tdsm_content_hash"):
             stored = getattr(self, name)

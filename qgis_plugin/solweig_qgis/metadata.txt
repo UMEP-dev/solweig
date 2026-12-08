@@ -3,7 +3,7 @@ name=SOLWEIG
 qgisMinimumVersion=4.0
 qgisMaximumVersion=4.99
 description=Calculate Mean Radiant Temperature & UTCI thermal comfort using the SOLWEIG model.
-version=0.1.0-beta104
+version=0.1.0-beta105
 author=SOLWEIG Development Team
 email=gareth.simons@ucl.ac.uk
 
@@ -45,6 +45,9 @@ experimental=True
 deprecated=False
 
 changelog=
+    0.1.0-beta105
+    - With GPU acceleration on, shade from trees was missing in places, most of all under and next to trees lower than 4 m, and Tmrt was too high there (by more than 20 degrees in the worst cases). Results computed on the CPU were correct. The GPU now gives the same result as the CPU.
+    - Saved sky view factors of surfaces with vegetation are recomputed once after the update, because those saved by an earlier version may contain the error. The first run after the update therefore takes longer.
     0.1.0-beta104
     - No change to the plugin or to its results. The library release corrects the first hours of a run with the experimental 2026a ground scheme, which is available from Python only.
     0.1.0-beta103

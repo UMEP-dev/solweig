@@ -1,5 +1,35 @@
 # Release notes
 
+## 0.1.0b105 — 2026-12-08
+
+Results computed on the GPU change where vegetation casts shade. Results
+computed on the CPU are unchanged.
+
+- **GPU shadows under vegetation (issue 16).** The GPU shadow shader did
+  not follow the CPU shadow march in five places. The largest effect: a
+  canopy whose trunk height is below `min_object_height` (every canopy
+  below 4 m at the default settings) cast no shadow on the GPU. The others
+  affected taller canopies as well: the march started one pixel away from
+  the target, and stopped one step early at the height cut-off. With the
+  GPU on, vegetation shade was missing and Tmrt was too high, by up to
+  27 °C on the 1 km tile of the report and up to 24 °C on a small test
+  scene. The error always removed shade. The shader now gives the same
+  shadow masks, wall shading and sky view factors as the CPU path. Fix and
+  test contributed by the reporter.
+- **Saved sky view factors are recomputed once.** A sky view factor cache
+  of a surface with vegetation that an earlier version wrote on the GPU
+  contains the error. The cache does not record which path wrote it, so
+  every such cache is recomputed on the first `prepare()` after the
+  update. Caches of surfaces without vegetation and wall caches are kept.
+  A sky view factor archive (`svfs.zip`) is accepted when its shape fits
+  the surface, so it is not recomputed: replace it if it came from an
+  earlier GPU run with vegetation.
+- **Validation.** The site runs use the GPU. Every site-day statistic is
+  within 0.02 °C of b104.
+- **Tests.** `tests/spec/test_gpu_cpu_parity_low_canopy.py` is new. The
+  existing GPU against CPU comparison had accepted a vegetation sky view
+  factor difference of up to 0.05 as rounding; its tolerance is now 1e-4.
+
 ## 0.1.0b104 — 2026-11-20
 
 No change to the default model: validation numbers are identical to b100.

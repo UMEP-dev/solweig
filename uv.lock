@@ -2497,7 +2497,7 @@ wheels = [
 
 [[package]]
 name = "solweig"
-version = "0.1.0b104"
+version = "0.1.0b105"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },

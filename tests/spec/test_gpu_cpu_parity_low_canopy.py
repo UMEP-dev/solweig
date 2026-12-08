@@ -39,6 +39,7 @@ def _scene():
     cdsm[5:12, 5:12] = 5.0 + rng.uniform(0, 1, (7, 7)).astype(np.float32)
     s = SurfaceData(dsm=dsm, cdsm=cdsm, pixel_size=1.0)
     s.preprocess()
+    assert s.tdsm is not None
     assert np.isnan(s.tdsm[45:55, 5:15]).any(), "scene must contain NaN trunks"
     return s
 
@@ -66,11 +67,16 @@ def _shadows(s, walls, aspect, az, alt):
 
     bush = np.zeros(SHAPE, dtype=np.float32)
     return rustalgos.shadowing.calculate_shadows_wall_ht_25(
-        az, alt, 1.0, 15.0,
+        az,
+        alt,
+        1.0,
+        15.0,
         np.ascontiguousarray(s.dsm, dtype=np.float32),
         np.ascontiguousarray(s.cdsm, dtype=np.float32),
         np.ascontiguousarray(s.tdsm, dtype=np.float32),
-        bush, walls, aspect,
+        bush,
+        walls,
+        aspect,
     )
 
 
@@ -117,7 +123,22 @@ def test_low_canopy_svf_gpu_vs_cpu_match():
     finally:
         solweig.enable_gpu()
 
-    for field in ("svf", "svf_veg", "svf_veg_north", "svf_veg_east", "svf_veg_south", "svf_veg_west",
-                  "svf_aveg", "svf_aveg_north", "svf_aveg_east", "svf_aveg_south", "svf_aveg_west"):
-        np.testing.assert_allclose(getattr(s_gpu.svf, field), getattr(s_cpu.svf, field), atol=1e-4,
-                                   err_msg=f"{field} differs between GPU and CPU")
+    for field in (
+        "svf",
+        "svf_veg",
+        "svf_veg_north",
+        "svf_veg_east",
+        "svf_veg_south",
+        "svf_veg_west",
+        "svf_aveg",
+        "svf_aveg_north",
+        "svf_aveg_east",
+        "svf_aveg_south",
+        "svf_aveg_west",
+    ):
+        np.testing.assert_allclose(
+            getattr(s_gpu.svf, field),
+            getattr(s_cpu.svf, field),
+            atol=1e-4,
+            err_msg=f"{field} differs between GPU and CPU",
+        )
