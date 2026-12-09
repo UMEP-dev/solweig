@@ -1,5 +1,42 @@
 # Release notes
 
+## 0.1.0b106 — 2026-12-09
+
+Three corrections that bring the package closer to the reference
+implementation (UMEP-dev/umep-solweig). Results change for surfaces with
+vegetation and in hours with a clearness index above one.
+
+- **Nodata in a relative canopy raster.** `fill_nan()` filled missing
+  values in a canopy or trunk raster with the terrain elevation.
+  `preprocess()` then read that value as a height above ground when the
+  raster is relative, which is the default. On terrain at 50 m a nodata
+  pixel became a 50 m canopy. Missing values in a relative layer are now
+  filled with zero (no canopy). Absolute layers are filled with the ground
+  level as before. Surfaces whose canopy raster has no nodata are not
+  affected.
+- **Trunks of low canopies.** `preprocess()` applied `min_object_height`,
+  the canopy threshold, to the trunk layer as well. At the default trunk
+  ratio of 0.25 this removed the trunk zone of every canopy below 4 m, and
+  the canopy was then treated as reaching the ground. The reference runner
+  keeps the trunk height, and so does the package now. With this change
+  the preprocessed layers and the CPU shadows equal the runner's
+  derivation and the reference shadow function on a test scene with low
+  canopies (they differed on 24 to 50 pixels before).
+- **Clearness index limited to one in daytime**, as in the reference. It
+  was limited only for the ground temperature. Tmrt changes by up to
+  0.16 °C in hours where the measured global radiation exceeds the
+  clear-sky estimate.
+- **Saved sky view factors are recomputed once.** The first two changes
+  alter the vegetation layers that the sky view factors are computed
+  from, so caches of surfaces with vegetation are recomputed on the first
+  `prepare()` after the update. Caches without vegetation and wall caches
+  are kept.
+- **Validation.** Every site-day statistic is within 0.02 °C of b104. The
+  validation rasters have no canopy nodata.
+- **Tests.** `tests/spec/test_preprocess_vegetation_parity.py` and
+  `tests/test_fill_nan_relative.py` are new. Two expected failures of the
+  end-to-end comparison with the 2026a reference are removed.
+
 ## 0.1.0b105 — 2026-12-08
 
 Results computed on the GPU change where vegetation casts shade. Results

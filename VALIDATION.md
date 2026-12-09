@@ -18,7 +18,18 @@ a glance.
 
 ---
 
-## Summary — v0.1.0b105 (2026-12-08)
+## Summary — v0.1.0b106 (2026-12-09)
+
+b106 makes three corrections to the inputs of the model, each following the
+reference implementation. Canopies below 4 m keep their trunk zone; up to
+b105 the canopy threshold was applied to the trunk layer too, and such a
+canopy was treated as reaching the ground. Nodata in a canopy raster given
+as heights above ground is read as no canopy; before, it was filled with
+the terrain elevation and read as a height. The daytime clearness index is
+limited to one for all of its uses. The validation rasters have no canopy
+nodata. Every site-day statistic is within 0.02 °C of b104 and R² is
+unchanged; two bias bounds return to their b104 values (Gustav Adolfs
++2.33 → +2.35 °C, GVC +3.55 → +3.56 °C).
 
 b105 corrects the GPU shadow shader, which did not follow the CPU shadow
 march in five places (issue 16). With the GPU enabled, vegetation shadow was
@@ -92,7 +103,7 @@ CSVs are untouched. Details and the evidence are in
 | -------------------- | ----------: | ------------: | -----------: |
 | Tmrt RMSE range (°C) |         6.5 |       3.3–4.9 |      3.6–6.9 |
 | Tmrt R² range        |        0.62 |     0.94–0.97 |    0.61–0.88 |
-| Tmrt bias range (°C) |        +2.0 |  +0.6 to +2.3 | +0.5 to +3.5 |
+| Tmrt bias range (°C) |        +2.0 |  +0.6 to +2.4 | +0.5 to +3.6 |
 | Days                 |           1 |             3 |            3 |
 | Total obs hours      |          12 |            43 |           30 |
 
@@ -303,6 +314,10 @@ first hours of the scheme) differs from the last two columns by at most
 2006-07-26 bias +4.3 → +4.2, 2006-08-01 6.1 / +4.7 → 6.0 / +4.6, GVC
 2010-07-07 bias +3.8 → +3.7. The other entries are unchanged.
 
+A rerun on b106 (trunks of low canopies kept, clearness index limited to
+one) gives the b105 numbers, except that the baseline bias at GVC on
+2010-07-12 is +3.6 again.
+
 The clock correction moved the b90 to b96 scheme numbers by at most 2 °C.
 Their bias was consistently positive: RMSE 12.3 to 21.5 °C and bias +11.7
 to +20.9 °C, against 3.3 to 7.0 °C and +0.5 to +3.8 °C for the baseline on
@@ -482,6 +497,7 @@ pytest tests/validation/test_poi_sweep_all_sites.py -v -s
 | 0.1.0b103 | 2026-11-11 |     3 |      3.3–6.9 °C | **No model change**; validation numbers identical to b100. Per-timestep outputs are written as sparse tiled GeoTIFFs with DEFLATE and predictor 3 (values bit-identical on read-back; block side follows the tile side); a run is refused when its output estimate exceeds free disk space; the plugin wall limit now replaces `cleaned/wall_height` and `wall_aspect` as well as the wall cache (the b101 fix did not reach the calculation); the `prepare()` fingerprint records the requested pixel size, so the fast path hits. New backend import fence and backend parity test. The plugin was not run inside QGIS for this release (QGIS 4.2 does not start on macOS 27.2); the raster layer was checked on the GDAL 3.12.4 bundled with QGIS 4.2. |
 | 0.1.0b104 | 2026-11-20 |     3 |      3.3–6.9 °C | **Default model unchanged**; validation numbers identical to b100. Opt-in 2026a ground scheme: the previous-shadow grid starts at zero, as in the reference runner (it started at one). On a run that begins at night the port's Lup was 5 to 8 W/m² above the reference for the first hours (at most 0.8 °C in Tmrt). After the change, with the scheme on, Lup is within 1.1 W/m² and Tmrt within 0.5 °C of umep-solweig e4ce1f8 at every hour of the seven site-days, and the bias is within 0.2 °C on every site-day with the scheme on and off. The scheme column of the field comparison moves by at most 0.1 °C. Both scheme goldens regenerated (series starts at 03:00; Tmrt at 04:00 falls by up to 1.4 °C, under 0.02 °C by 21:00). Reference files re-vendored at e4ce1f8. The site comparison is kept as `scripts/reference_site_run.py` and `scripts/compare_with_reference.py`. QGIS check not needed: no plugin or raster I/O change. |
 | 0.1.0b105 | 2026-12-08 |     3 |      3.3–6.9 °C | **GPU shadow shader follows the CPU march** (issue 16, contributed fix). The shader differed from `calculate_shadows_rust` in five places: (1) a canopy whose trunk is NaN was skipped, and `preprocess()` sets trunks below `min_object_height` to NaN, which at the default trunk ratio is every canopy below 4 m; (2) the march started one step from the target pixel, so a pixel was not tested against its own canopy; (3) the propagated vegetation height started from NaN outside canopies and stayed NaN, which reached the vegetation shade on walls; (4) the height cut-off stopped one step early; (5) the SVF dispatch had no zenith shortcut. With the GPU on, vegetation shadow was missing and Tmrt too high: up to 27 °C and 0.67 °C on average on the reporter's 1 km tile at 2 m, and up to 24 °C on a 60 × 60 test scene here, where an 8 m canopy was affected as well. The error always removed shade. **CPU output is unchanged**, and on the test scene the CPU shadows equal the reference `shadowingfunction_wallheight_23` given the same arrays. After the fix the GPU shadow masks, wall outputs and all fifteen SVF fields equal the CPU's (difference 0.0 on Metal; the reporter measured the same on Vulkan). Validation runs use the GPU: every site-day statistic is within 0.02 °C of b104, R² unchanged; Gustav Adolfs bias upper bound +2.35 → +2.33 °C, GVC +3.56 → +3.55 °C. No golden fixture changed. New gate `tests/spec/test_gpu_cpu_parity_low_canopy.py`; the SVF tolerance in `tests/spec/test_gpu_cpu_parity.py`, which had accepted a vegetation SVF difference of 0.05 as rounding, is now 1e-4, and both files are part of `poe test_gpu_gates`. A vegetated SVF cache written on the GPU by an earlier version carries the error. The cache metadata now has a revision (`cache.CACHE_VERSION` 1.1, compared only for caches with vegetation) and the `prepare()` fingerprint version moved to 2, so such caches are recomputed once after the update; caches without vegetation and wall caches are kept, and an `svfs.zip` archive is still accepted on shape alone. QGIS check not needed: no plugin or raster I/O change. |
+| 0.1.0b106 | 2026-12-09 |     3 |      3.3–6.9 °C | **Three input corrections, each following the reference.** (1) Trunks of low canopies: `preprocess()` applied the canopy threshold `min_object_height` to the trunk layer, which set the trunk of every canopy below 4 m to NaN at the default trunk ratio, so the canopy was treated as reaching the ground. The reference runner keeps the trunk (`vegdsm * trunkratio + dsm`), and so does `preprocess()` now; a trunk of zero under a canopy still becomes NaN, which acts as the runner's zero trunk. On a test scene, preprocessed layers plus CPU shadows had differed from the runner's derivation plus `shadowingfunction_wallheight_23` on 24 to 50 pixels per sun position; they are now equal on all six outputs (`tests/spec/test_preprocess_vegetation_parity.py`). (2) Nodata in a relative canopy or trunk raster: `fill_nan()` filled it with the terrain elevation, which `preprocess()` read as a height above ground (a 50 m canopy on terrain at 50 m). A relative layer is now filled with zero. The validation rasters have no canopy nodata (`tests/test_fill_nan_relative.py`). (3) The daytime clearness index is limited to one for all of its uses, as in `Solweig_2025a_calc`; it was limited only for the ground temperature. The effect is up to 0.16 °C in Tmrt in hours with a clearness index above one, and two expected failures of `tests/spec/test_end_to_end_parity_2026a.py` are removed. Validation: every site-day statistic within 0.02 °C of b104, R² unchanged; Gustav Adolfs bias upper bound +2.33 → +2.35 °C, GVC +3.55 → +3.56 °C. No golden fixture changed. `cache.CACHE_VERSION` 1.2 and `prepare()` fingerprint version 3: vegetated SVF caches are recomputed once. QGIS check not needed: no plugin or raster I/O change. |
 
 ---
 

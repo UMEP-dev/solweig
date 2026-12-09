@@ -126,7 +126,7 @@ Missing data is handled at each stage of the pipeline:
 
 **At load time:** Negative nodata sentinel values (e.g. -9999) are converted to NaN. Zero-valued pixels are preserved as valid data.
 
-**Before calculation:** NaN pixels in DSM, CDSM, and TDSM are filled with the ground reference (DEM if provided, otherwise the DSM itself). Pixels within 0.1 m of the ground reference are clamped to the ground value to prevent shadow artefacts from resampling noise.
+**Before calculation:** NaN pixels in the DSM, and in a CDSM or TDSM given as absolute elevations, are filled with the ground reference (DEM if provided, otherwise the DSM itself). Pixels within 0.1 m of the ground reference are clamped to the ground value to prevent shadow artefacts from resampling noise. In a CDSM or TDSM given as heights above ground (the default), NaN pixels are filled with zero (no canopy), and heights below 0.1 m are set to zero.
 
 DEM NaN pixels are not filled — they represent genuinely missing ground data.
 
