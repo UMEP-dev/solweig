@@ -36,6 +36,8 @@ Where:
 
 Note: In isotropic mode, `Lside_total × Fcyl` is omitted. In anisotropic mode, it accounts for the non-uniform longwave sky distribution via the cylindric projection factor.
 
+**Body model.** The formulas above are for the cylinder (`HumanParams.cylinder = True`, the default; UMEP `cyl = 1`). The body model is a setting independent of the posture, as in the reference runner; posture selects Fup, Fside and Fcyl. With the box (`cylinder = False`, UMEP `cyl = 0`) the direct beam is split over the four vertical faces and enters through `Kside_dirs_sum × Fside`, and the direct part of `Kside_total` is zero. With the isotropic sky all four combinations of posture and body model agree with `Solweig_2025a_calc` (`tests/spec/test_end_to_end_parity.py`). The box with the anisotropic sky is not compared with the reference: there the reference function returns only ground-reflected shortwave on the four faces. Until b106 the package tied the body model to the posture (cylinder standing, box sitting).
+
 ### Mean Radiant Temperature
 
 ```text

@@ -759,7 +759,7 @@ fn timestep_physics(inputs: &TimestepInputs) -> TimestepResultRaw {
         let rad_d = weather.diffuse_rad;
         let rad_g = weather.global_rad;
         let psi = weather.psi;
-        let cyl = human.is_standing;
+        let cyl = human.cyl;
 
         let use_aniso = config.use_anisotropic
             && shmat_v.is_some()
@@ -1316,7 +1316,7 @@ fn timestep_physics(inputs: &TimestepInputs) -> TimestepResultRaw {
     let rad_d = weather.diffuse_rad;
     let rad_g = weather.global_rad;
     let psi = weather.psi;
-    let cyl = human.is_standing;
+    let cyl = human.cyl;
 
     // F_sh (cylindric wedge shadow fraction) — shared by both paths
     let zen_rad = weather.sun_zenith * PI / 180.0;

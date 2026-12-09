@@ -206,6 +206,7 @@ class ModelConfig:
             "outputs": self.outputs,
             "human": {
                 "posture": self.human.posture,
+                "cylinder": self.human.cylinder,
                 "abs_k": self.human.abs_k,
                 "abs_l": self.human.abs_l,
                 "age": self.human.age,
@@ -273,6 +274,12 @@ class HumanParams:
 
     Attributes:
         posture: Body posture ("standing" or "sitting"). Default "standing".
+            Sets the projection factors and the height of the centre of
+            gravity.
+        cylinder: Body model. True (default) treats the person as a
+            cylinder, False as a box with four vertical faces. Independent
+            of the posture, as the ``cyl`` setting of UMEP. Until b106 the
+            package used the cylinder for standing and the box for sitting.
         abs_k: Shortwave absorption coefficient. Default 0.7.
         abs_l: Longwave absorption coefficient. Default 0.97.
 
@@ -296,6 +303,9 @@ class HumanParams:
     sex: int = 1
     activity: float = 80.0
     clothing: float = 0.9
+
+    # Body model. Last so that positional construction keeps its meaning.
+    cylinder: bool = True
 
     def __post_init__(self):
         valid_postures = ("standing", "sitting")

@@ -235,6 +235,7 @@ result = solweig.calculate(
     surface, weather=[weather], location=location,
     human=solweig.HumanParams(
         posture="sitting",   # or "standing" (default); affects Tmrt
+        cylinder=True,       # body as a cylinder (default) or a box (False)
         abs_k=0.7,           # Shortwave absorption (0–1)
         abs_l=0.97,          # Longwave absorption (0–1)
         weight=65,           # kg (affects PET only)
@@ -246,6 +247,12 @@ result = solweig.calculate(
 
 Posture also sets the height at which ground-reflected and ground-emitted
 radiation is evaluated: 1.1 m standing, 0.75 m sitting.
+
+`cylinder` chooses the body model and is independent of the posture, as the
+"consider human as cylinder" setting of UMEP. With the cylinder, direct
+shortwave on the sides of the body is one term weighted with `Fcyl`. With the
+box, it is split over four vertical faces weighted with `Fside`. Up to
+0.1.0b106 the package used the cylinder for standing and the box for sitting.
 
 ## Anisotropic Sky Model
 

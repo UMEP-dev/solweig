@@ -109,19 +109,26 @@ pub struct HumanScalars {
     pub abs_k: f32,
     #[pyo3(get, set)]
     pub abs_l: f32,
+    /// Posture: selects the projection factors (Fup, Fside, Fcyl).
     #[pyo3(get, set)]
     pub is_standing: bool,
+    /// Body model: cylinder (true) or box (false). Independent of the
+    /// posture, as UMEP's `cyl` setting.
+    #[pyo3(get, set)]
+    pub cyl: bool,
 }
 
 #[pymethods]
 impl HumanScalars {
     #[new]
-    pub fn new(height: f32, abs_k: f32, abs_l: f32, is_standing: bool) -> Self {
+    #[pyo3(signature = (height, abs_k, abs_l, is_standing, cyl=true))]
+    pub fn new(height: f32, abs_k: f32, abs_l: f32, is_standing: bool, cyl: bool) -> Self {
         Self {
             height,
             abs_k,
             abs_l,
             is_standing,
+            cyl,
         }
     }
 }

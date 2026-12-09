@@ -46,11 +46,11 @@ land-cover grid, and fixed in 0.1.0b100:
   second call on the same surface with another posture reused the first
   posture's geometry.
 
-One difference remains, recorded as a strict xfail (measured 2026-11-11):
-
-- Sitting posture: the Rust pipeline switches to the box model
-  (``cyl = human.is_standing``); in the reference runner ``cyl`` is a setting
-  independent of the posture.
+No difference remains. The last one (measured 2026-11-11, closed in b107) was
+the body model: the Rust pipeline used the cylinder for standing and the box
+for sitting (``cyl = human.is_standing``), and in the reference runner ``cyl``
+is a setting independent of the posture. ``HumanParams.cylinder`` is now that
+setting, and both postures are compared with the cylinder and with the box.
 
 Until 2026-11-20 the reference runner gave ``Tstart`` the opposite sign on the
 path without a land-cover grid (+3.41 against -3.41 in the package and in the
@@ -139,7 +139,7 @@ def _scene():
 
 
 @functools.cache
-def _package_side(posture: str) -> dict[str, np.ndarray]:
+def _package_side(posture: str, cylinder: bool = True) -> dict[str, np.ndarray]:
     """One timestep through the package entry point. CPU is the parity path."""
     surface, weather, location = _scene()
     state = ThermalState.initial(surface.shape)
@@ -150,7 +150,7 @@ def _package_side(posture: str) -> dict[str, np.ndarray]:
             surface=surface,
             location=location,
             weather=weather,
-            human=HumanParams(posture=posture),
+            human=HumanParams(posture=posture, cylinder=cylinder),
             use_anisotropic_sky=False,
             state=state,
             return_state_copy=False,
@@ -161,7 +161,7 @@ def _package_side(posture: str) -> dict[str, np.ndarray]:
     return {name: np.asarray(getattr(result, name), dtype=np.float64).copy() for name in OUTPUTS}
 
 
-def _reference_inputs(posture: str) -> dict:
+def _reference_inputs(posture: str, cylinder: bool = True) -> dict:
     """Arguments of ``Solweig_2025a_calc``, derived as in the reference ``Solweig_run.py``.
 
     Line numbers refer to umep-solweig ``functions/SOLWEIGpython/Solweig_run.py``.
@@ -287,7 +287,7 @@ def _reference_inputs(posture: str) -> dict:
         "altmax": float(weather.altmax),
         "dirwalls": dirwalls,
         "walls": walls,
-        "cyl": 1,  # runner setting, independent of the posture (l.73)
+        "cyl": int(cylinder),  # runner setting, independent of the posture (l.73)
         "elvis": 0.0,  # l.77
         "Ta": TA,
         "RH": RH,
@@ -351,9 +351,9 @@ def _package_ground_inputs() -> dict[str, np.ndarray]:
 
 
 @functools.cache
-def _reference_side(posture: str) -> dict[str, np.ndarray]:
+def _reference_side(posture: str, cylinder: bool = True) -> dict[str, np.ndarray]:
     """One timestep through the reference function."""
-    args = _reference_inputs(posture)
+    args = _reference_inputs(posture, cylinder)
     with np.errstate(divide="ignore", invalid="ignore"):  # gvf_2018a divides by zero wall heights
         out = reference.Solweig_2025a_calc(*args.values())
     tmrt, kdown, kup, ldown, lup = out[0:5]
@@ -367,37 +367,30 @@ def _reference_side(posture: str) -> dict[str, np.ndarray]:
     }
 
 
-def _difference(posture: str, name: str) -> np.ndarray:
-    package = _package_side(posture)[name]
-    ref = _reference_side(posture)[name]
+def _difference(posture: str, name: str, cylinder: bool = True) -> np.ndarray:
+    package = _package_side(posture, cylinder)[name]
+    ref = _reference_side(posture, cylinder)[name]
     return np.abs(package - ref)[_ground_mask()]
 
 
-def _assert_within(posture: str, name: str) -> None:
-    diff = _difference(posture, name)
+def _assert_within(posture: str, name: str, cylinder: bool = True) -> None:
+    diff = _difference(posture, name, cylinder)
+    body = "cylinder" if cylinder else "box"
     assert np.all(np.isfinite(diff)), f"{name}: non-finite values over ground pixels"
     assert diff.max() <= ATOL[name], (
-        f"{name} ({posture}): max abs diff {diff.max():.4f}, mean {diff.mean():.4f}, tolerance {ATOL[name]}"
+        f"{name} ({posture}, {body}): max abs diff {diff.max():.4f}, mean {diff.mean():.4f}, tolerance {ATOL[name]}"
     )
 
 
-def _cases(known: dict[tuple[str, str], str]) -> list:
-    """All posture and output pairs, with a strict xfail on the known differences."""
+def _cases() -> list:
+    """Every posture, body model and output. No known difference remains."""
     cases = []
     for posture in ("standing", "sitting"):
-        for name in OUTPUTS:
-            marks = ()
-            if (posture, name) in known:
-                marks = (pytest.mark.xfail(strict=True, reason=known[(posture, name)]),)
-            cases.append(pytest.param(posture, name, marks=marks, id=f"{posture}-{name}"))
+        for cylinder in (True, False):
+            body = "cylinder" if cylinder else "box"
+            for name in OUTPUTS:
+                cases.append(pytest.param(posture, cylinder, name, id=f"{posture}-{body}-{name}"))
     return cases
-
-
-BOX = "sitting posture runs the box model (package) against cyl=1 (runner)"
-
-AS_RUNNER = {
-    ("sitting", "tmrt"): f"max 0.58, mean 0.51 degC: {BOX}",
-}
 
 
 def test_the_scene_is_a_sunlit_daytime_step_with_shade():
@@ -408,10 +401,23 @@ def test_the_scene_is_a_sunlit_daytime_step_with_shade():
     assert ref["kdown"][ground].min() > 0.0
 
 
-@pytest.mark.parametrize(("posture", "name"), _cases(AS_RUNNER))
-def test_one_timestep_matches_the_reference(posture, name):
+@pytest.mark.parametrize(("posture", "cylinder", "name"), _cases())
+def test_one_timestep_matches_the_reference(posture, cylinder, name):
     """Package against the reference with every input derived as in the reference runner."""
-    _assert_within(posture, name)
+    _assert_within(posture, name, cylinder)
+
+
+@pytest.mark.parametrize("posture", ["standing", "sitting"])
+def test_the_body_model_changes_tmrt(posture):
+    """Cylinder and box differ, so a test that ignored the setting would not pass by accident."""
+    cylinder = _package_side(posture, True)["tmrt"][_ground_mask()]
+    box = _package_side(posture, False)["tmrt"][_ground_mask()]
+    assert np.abs(cylinder - box).max() > 0.2
+
+
+def test_cylinder_is_the_default_for_both_postures():
+    assert HumanParams().cylinder is True
+    assert HumanParams(posture="sitting").cylinder is True
 
 
 def test_default_ground_albedo_is_the_runner_value():

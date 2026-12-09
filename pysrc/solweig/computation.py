@@ -393,6 +393,7 @@ def calculate_core_fused(
         abs_k=float(human.abs_k),
         abs_l=float(human.abs_l),
         is_standing=human.posture == "standing",
+        cyl=bool(human.cylinder),
     )
 
     cs = pipeline.ConfigScalars(
