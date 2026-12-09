@@ -19,8 +19,9 @@ SBC = 5.67051e-8
 # Used for temperature unit conversions
 KELVIN_OFFSET = 273.15
 
-# Minimum sun elevation for shadow calculations (degrees)
-# Below this threshold, shadows are not computed (negligible solar radiation)
+# Sun elevation (degrees) that sizes the shadow buffer of a tile: the buffer
+# covers the shadow of the tallest object at this elevation, capped at
+# MAX_BUFFER_M. The Rust Perez model returns a uniform sky below the same value.
 MIN_SUN_ELEVATION_DEG = 3.0
 
 # Effective solar constant (W/m²)

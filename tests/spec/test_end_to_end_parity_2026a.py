@@ -34,19 +34,18 @@ The land cover has no class 0. With ``demforbuild = 0`` the runner builds its
 building mask from the land-cover grid and leaves class 0 at zero, which is
 the building value (l.401-408); the package treats class 0 as ground.
 
-Each series lies within one day. The package starts the deep-soil temperature
-from the mean air temperature of the first simulated day and the runner from
-the mean of the whole met series; the two agree for one day.
+The deep-soil temperature starts from the mean air temperature of the whole
+series, in the package and in the runner.
 
 Tolerances: 0.1 W/m2 on the fluxes, 0.05 degC on Tmrt and on the ground
 temperature, 1e-3 on the shadow mask. The reference converts Tmrt with 273.2
 and this package with 273.15; the 0.05 degC offset is removed from the
 reference before comparing.
 
-Kdown, Kup, Ldown, Lup, the shadow mask and the ground temperature agree at
-every timestep of both series. One difference remains in Tmrt, recorded as a
-strict xfail (measured 2026-11-20). It is not specific to the ground scheme:
-it sits in code that the path without the scheme also runs.
+Kdown, Kup, Ldown, Lup, the shadow mask, the ground temperature and Tmrt agree
+at every timestep of both series. Two differences in Tmrt were found with this
+test (measured 2026-11-20) and have been closed. Neither was specific to the
+ground scheme: both sat in code that the path without the scheme also runs.
 
 1. Clearness index above one (closed in b106). The reference function limits
    the clearness index to one in daytime (``Solweig_2026a_calc``, ``if (CI >
@@ -56,17 +55,13 @@ it sits in code that the path without the scheme also runs.
    07:00 and 08:00 of the morning series) and Tmrt was up to 0.16 degC lower.
    ``Weather.compute_derived`` now applies the same limit, and the two
    expected failures were removed.
-2. Wall shade fraction below 3 degrees of sun altitude. The package
-   ``cylindric_wedge_pure_masked`` returns one for every pixel when the sun is
-   lower than 3 degrees; the reference ``cylindric_wedge`` has no such limit
-   and gives 0.75 to 0.97 on this scene at 21:00 of the evening series (sun at
-   2.4 degrees). Tmrt differs by up to 0.27 degC next to the walls.
-
-``test_rest_of_the_chain_matches_with_the_clearness_index_limited`` limits the
-package clearness index to one, and
-``test_rest_of_the_chain_matches_with_the_low_sun_wall_shade_fraction`` gives
-the reference the package's wall shade fraction below 3 degrees. Each shows
-that nothing else differs in its series.
+2. Wall shade fraction below 3 degrees of sun altitude (closed in b107). Until
+   b106 the package ``cylindric_wedge_pure_masked`` returned one for every
+   pixel when the sun was lower than 3 degrees; the reference
+   ``cylindric_wedge`` has no such limit and gives 0.75 to 0.97 on this scene
+   at 21:00 of the evening series (sun at 2.4 degrees). Tmrt differed by up to
+   0.27 degC next to the walls. The package now evaluates the formula at every
+   sun altitude above the horizon, and the expected failure was removed.
 
 ``test_previous_shadow_start_value_is_seen`` starts the reference shadow grid
 at one instead of zero and checks that the comparison then fails, so a wrong
@@ -128,8 +123,6 @@ SERIES: dict[str, tuple[tuple[int, float, float, float], ...]] = {
     ),
 }
 N_STEPS = 6
-
-LOW_SUN_LIMIT_DEG = 3.0  # MIN_SUN_ELEVATION_RAD in rust/src/sky.rs
 
 FLUX_ATOL = 0.1  # W/m2
 TEMPERATURE_ATOL = 0.05  # degC
@@ -200,39 +193,31 @@ def _new_weather(series: str) -> list[Weather]:
 
 
 @functools.cache
-def _weather(series: str, limit_clearness_index: bool = False) -> tuple[Weather, ...]:
-    """Weather objects of one series, with sun position and radiation split.
-
-    ``limit_clearness_index`` limits the clearness index to one, as the
-    reference function does in daytime.
-    """
+def _weather(series: str) -> tuple[Weather, ...]:
+    """Weather objects of one series, with sun position and radiation split."""
     _, location = _scene()
     weather = _new_weather(series)
     _precompute_weather(weather, location)
-    if limit_clearness_index:
-        for w in weather:
-            w.clearness_index = min(w.clearness_index, 1.0)
     return tuple(weather)
 
 
 @functools.cache
-def _package_side(series: str, limit_clearness_index: bool = False) -> tuple[dict[str, np.ndarray], ...]:
+def _package_side(series: str) -> tuple[dict[str, np.ndarray], ...]:
     """One series through the package, as the timestep loop of ``solweig.timeseries`` runs it.
 
     CPU is the parity path.
     """
     surface, location = _scene()
-    weather = _weather(series, limit_clearness_index)
+    weather = _weather(series)
     materials = load_params()
     state = ThermalState.initial(surface.shape)
     state.timestep_dec = TIMESTEP_DEC
-    first_day = weather[0].datetime.date()
     assert surface.land_cover is not None
     scheme_state = initiate_ground_scheme(
         surface.land_cover,
         materials,
         weather[0].datetime.timetuple().tm_yday,
-        [w.ta for w in weather if w.datetime.date() == first_day],
+        [w.ta for w in weather],
         location.latitude,
     )
     steps = []
@@ -368,31 +353,14 @@ def _reference_static_inputs() -> dict:
     }
 
 
-def _wall_shade_fraction_as_package(original):
-    """``cylindric_wedge`` with the package's rule below 3 degrees of sun altitude."""
-
-    def guarded(zen, svfalfa, rows, cols):
-        if np.pi / 2.0 - zen < np.deg2rad(LOW_SUN_LIMIT_DEG):
-            return np.ones((rows, cols))
-        return original(zen, svfalfa, rows, cols)
-
-    return guarded
-
-
 @functools.cache
-def _reference_side(
-    series: str, shadow_start: float = 0.0, low_sun_wall_shade_as_package: bool = False
-) -> tuple[dict[str, np.ndarray], ...]:
+def _reference_side(series: str, shadow_start: float = 0.0) -> tuple[dict[str, np.ndarray], ...]:
     """One series through the reference function, with the loop of the reference runner.
 
     ``shadow_start`` is the fill value of the shadow grid before the first
-    timestep. The runner uses zero (l.466). ``low_sun_wall_shade_as_package``
-    replaces the wall shade fraction with one below 3 degrees of sun altitude,
-    to test everything else.
+    timestep. The runner uses zero (l.466).
     """
-    with pytest.MonkeyPatch.context() as patch, np.errstate(divide="ignore", invalid="ignore"):
-        if low_sun_wall_shade_as_package:
-            patch.setattr(reference, "cylindric_wedge", _wall_shade_fraction_as_package(reference.cylindric_wedge))
+    with np.errstate(divide="ignore", invalid="ignore"):
         return _reference_loop(series, shadow_start)
 
 
@@ -554,12 +522,8 @@ def _cases(series_names: tuple[str, ...], known: dict[tuple[str, int, str], str]
     return cases
 
 
-LOW_SUN = "wall shade fraction of one below 3 degrees of sun altitude (package) against computed (reference)"
-
-# Keyed by series, hour label and output.
-AS_RUNNER = {
-    ("evening", 21, "tmrt"): f"max 0.27, mean 0.03 degC: {LOW_SUN}",
-}
+# Known differences, keyed by series, hour label and output. None remain.
+AS_RUNNER: dict[tuple[str, int, str], str] = {}
 
 
 @pytest.mark.parametrize("series", list(SERIES))
@@ -620,20 +584,6 @@ def test_ground_albedo_and_emissivity_are_the_runner_grids():
 def test_each_timestep_matches_the_reference(series, step, name):
     """Package against the reference with every input and carried value derived as in the reference runner."""
     _assert_within(_package_side(series)[step], _reference_side(series)[step], name, f"{series}, step {step}")
-
-
-@pytest.mark.parametrize(("series", "step", "name"), _cases(("morning",), {}))
-def test_rest_of_the_chain_matches_with_the_clearness_index_limited(series, step, name):
-    """Same comparison with the package clearness index limited to one."""
-    package = _package_side(series, limit_clearness_index=True)[step]
-    _assert_within(package, _reference_side(series)[step], name, f"{series}, step {step}")
-
-
-@pytest.mark.parametrize(("series", "step", "name"), _cases(("evening",), {}))
-def test_rest_of_the_chain_matches_with_the_low_sun_wall_shade_fraction(series, step, name):
-    """Same comparison with the package's wall shade fraction below 3 degrees on both sides."""
-    ref = _reference_side(series, low_sun_wall_shade_as_package=True)[step]
-    _assert_within(_package_side(series)[step], ref, name, f"{series}, step {step}")
 
 
 @pytest.mark.parametrize("name", ["tg", "lup", "tmrt"])

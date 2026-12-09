@@ -3,11 +3,6 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
-from ..constants import MIN_SUN_ELEVATION_DEG
-
-# Convert to radians for internal use
-_MIN_SUN_ALTITUDE_RAD = MIN_SUN_ELEVATION_DEG * (np.pi / 180.0)
-
 
 def cylindric_wedge(zen: float, svfalfa: NDArray[np.floating], rows: int, cols: int) -> NDArray[np.float32]:
     """
@@ -22,18 +17,15 @@ def cylindric_wedge(zen: float, svfalfa: NDArray[np.floating], rows: int, cols: 
         F_sh: Shadow fraction grid (0 = fully sunlit, 1 = fully shaded)
 
     Note:
-        At very low sun altitudes (< 3°), returns F_sh = 1.0 to avoid
-        numerical instability from tan(zen) approaching infinity.
+        Evaluated at every sun altitude above the horizon, as in the
+        reference. With the sun at or below the horizon it returns
+        F_sh = 1.0, the limit of the formula.
     """
-    # Guard against low sun angles where tan(zen) → infinity
-    # zenith = 90° - altitude, so zen > 87° means altitude < 3°
-    altitude_rad = (np.pi / 2.0) - zen
-    if altitude_rad < _MIN_SUN_ALTITUDE_RAD:
-        # Sun too low - walls fully shaded
-        return np.ones_like(svfalfa, dtype=np.float32)
-
     # Pre-compute trigonometric values once (1.7x speedup)
     tan_zen = np.tan(zen)
+    if not (np.isfinite(tan_zen) and tan_zen > 0.0) or zen >= np.pi / 2.0:
+        return np.ones_like(svfalfa, dtype=np.float32)
+
     tan_alfa = np.tan(svfalfa)
 
     # Guard against very small tan_alfa (near-horizontal surfaces)

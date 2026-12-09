@@ -2,9 +2,13 @@
 Low Sun Angle Handling Tests
 
 Tests for numerical stability at sun altitudes < 3° where tan(zenith) → infinity.
-Verifies the guards in the Rust cylindric_wedge and perez_v3 implementations.
 
-Reference: MIN_SUN_ELEVATION_DEG = 3.0 is the established UMEP/SOLWEIG threshold.
+The wall shade fraction (cylindric_wedge) is evaluated at every sun altitude
+above the horizon, as in the reference; it tends to one at the horizon. Until
+b107 it returned one below 3°. The comparison with the reference function is in
+tests/spec/test_wall_shade_fraction_parity.py.
+
+The Rust perez_v3 returns a uniform distribution below MIN_SUN_ELEVATION_DEG.
 """
 
 import warnings
@@ -19,17 +23,36 @@ from solweig.rustalgos import pipeline
 class TestCylindricWedgeLowSun:
     """Tests for cylindric_wedge at low sun angles."""
 
-    def test_returns_fully_shaded_below_threshold(self):
-        """Walls should be fully shaded (F_sh=1) when sun altitude < 3°."""
+    def test_shade_fraction_rises_to_one_at_the_horizon(self):
+        """F_sh is computed below 3°, grows as the sun sinks, and tends to one."""
         rows, cols = 50, 50
         svfalfa = np.full((rows, cols), 0.5, dtype=np.float32)  # Typical value
 
-        # Test at various altitudes below threshold
-        for altitude in [0.1, 1.0, 2.0, 2.9]:
+        means = []
+        for altitude in [5.0, 2.9, 2.0, 1.0, 0.1, 0.001]:
             zenith_rad = (90 - altitude) * (np.pi / 180)
             result = cylindric_wedge(zenith_rad, svfalfa, rows, cols)
+            assert np.all(np.isfinite(result))
+            assert result.max() <= 1.0
+            means.append(float(result.mean()))
 
-            assert np.allclose(result, 1.0), f"At altitude {altitude}°, walls should be fully shaded (F_sh=1)"
+        assert means == sorted(means), f"F_sh should grow as the sun sinks: {means}"
+        assert means[1] < 0.999, "F_sh at 2.9° is computed, not set to one"
+        assert means[-1] > 0.9999
+
+    def test_no_jump_at_three_degrees(self):
+        """F_sh is continuous across the former 3° limit."""
+        svfalfa = np.random.default_rng(1).uniform(0.05, 1.4, (40, 40)).astype(np.float32)
+        below = cylindric_wedge(np.deg2rad(90 - 2.99), svfalfa, 40, 40)
+        above = cylindric_wedge(np.deg2rad(90 - 3.01), svfalfa, 40, 40)
+        np.testing.assert_allclose(below, above, atol=5e-3)
+
+    def test_fully_shaded_at_and_below_the_horizon(self):
+        """With the sun at or below the horizon the limit value one is returned."""
+        svfalfa = np.full((10, 10), 0.5, dtype=np.float32)
+        for altitude in [0.0, -1.0, -20.0]:
+            result = cylindric_wedge(np.deg2rad(90 - altitude), svfalfa, 10, 10)
+            assert np.allclose(result, 1.0)
 
     def test_normal_calculation_above_threshold(self):
         """Normal calculation should occur when sun altitude >= 3°."""
@@ -54,7 +77,7 @@ class TestCylindricWedgeLowSun:
         svfalfa = np.random.uniform(0.1, 1.0, (rows, cols)).astype(np.float32)
 
         # Test at and near the threshold
-        for altitude in [2.9, 3.0, 3.1]:
+        for altitude in [0.001, 0.1, 1.0, 2.9, 3.0, 3.1]:
             zenith_rad = (90 - altitude) * (np.pi / 180)
 
             with warnings.catch_warnings(record=True) as w:
@@ -112,31 +135,10 @@ class TestPerezLowSun:
 
 
 class TestConstantConsistency:
-    """Tests that the MIN_SUN_ELEVATION_DEG constant is used consistently."""
+    """MIN_SUN_ELEVATION_DEG sizes the tile shadow buffer and limits the Perez model."""
 
     def test_constant_value(self):
-        """MIN_SUN_ELEVATION_DEG should be 3.0 (established UMEP threshold)."""
         assert MIN_SUN_ELEVATION_DEG == 3.0
-
-    def test_threshold_matches_constant(self):
-        """Both functions should use the same threshold from constants."""
-        # Test just above and below 3°
-        altitude_below = 2.99
-        altitude_above = 3.01
-
-        rows, cols = 10, 10
-        svfalfa = np.full((rows, cols), 0.5, dtype=np.float32)
-
-        # cylindric_wedge at 2.99° should return all 1s
-        zen_below = (90 - altitude_below) * (np.pi / 180)
-        result_below = cylindric_wedge(zen_below, svfalfa, rows, cols)
-        assert np.allclose(result_below, 1.0), "Should be fully shaded at 2.99°"
-
-        # cylindric_wedge at 3.01° should calculate normally
-        zen_above = (90 - altitude_above) * (np.pi / 180)
-        _result_above = cylindric_wedge(zen_above, svfalfa, rows, cols)
-        # Not checking exact values, just verifying the function executes
-        # (the actual calculation happens without raising/returning all-1s)
 
 
 class TestCylindricWedgeRust:
@@ -150,7 +152,7 @@ class TestCylindricWedgeRust:
         rng = np.random.default_rng(42)
         svfalfa = rng.uniform(0.1, 1.0, (rows, cols)).astype(np.float32)
 
-        for altitude in [5.0, 15.0, 30.0, 45.0, 60.0, 85.0]:
+        for altitude in [0.1, 1.0, 2.0, 2.9, 5.0, 15.0, 30.0, 45.0, 60.0, 85.0]:
             zen_rad = (90 - altitude) * (np.pi / 180)
             py_result = cylindric_wedge(zen_rad, svfalfa, rows, cols)
             rs_result = rust_sky.cylindric_wedge(float(zen_rad), svfalfa)
@@ -163,34 +165,32 @@ class TestCylindricWedgeRust:
                 err_msg=f"Rust/Python mismatch at altitude {altitude}°",
             )
 
-    def test_low_sun_guard_matches(self):
-        """Rust returns all 1.0 below 3° threshold, same as Python."""
+    def test_fully_shaded_at_and_below_the_horizon(self):
+        """Rust returns one, and no NaN, with the sun at or below the horizon."""
         from solweig.rustalgos import sky as rust_sky
 
         svfalfa = np.full((10, 10), 0.5, dtype=np.float32)
 
-        for altitude in [0.1, 1.0, 2.0, 2.9]:
+        for altitude in [0.0, -1.0, -20.0]:
             zen_rad = (90 - altitude) * (np.pi / 180)
             rs_result = rust_sky.cylindric_wedge(float(zen_rad), svfalfa)
 
             assert np.allclose(rs_result, 1.0), f"Rust should return all 1.0 at altitude {altitude}°"
 
-    def test_boundary_at_3_degrees(self):
-        """Rust transition at 3° matches Python."""
+    def test_no_jump_at_three_degrees(self):
+        """Rust F_sh is continuous across the former 3° limit and matches Python on both sides."""
         from solweig.rustalgos import sky as rust_sky
 
-        svfalfa = np.full((10, 10), 0.5, dtype=np.float32)
+        svfalfa = np.random.default_rng(2).uniform(0.05, 1.4, (10, 10)).astype(np.float32)
 
-        # Just below threshold
         zen_below = (90 - 2.99) * (np.pi / 180)
-        rs_below = rust_sky.cylindric_wedge(float(zen_below), svfalfa)
-        assert np.allclose(rs_below, 1.0)
-
-        # Just above threshold
         zen_above = (90 - 3.01) * (np.pi / 180)
+        rs_below = rust_sky.cylindric_wedge(float(zen_below), svfalfa)
         rs_above = rust_sky.cylindric_wedge(float(zen_above), svfalfa)
-        py_above = cylindric_wedge(zen_above, svfalfa, 10, 10)
-        np.testing.assert_allclose(rs_above, py_above, rtol=1e-5)
+        assert rs_below.mean() < 0.999
+        np.testing.assert_allclose(rs_below, rs_above, atol=5e-3)
+        np.testing.assert_allclose(rs_below, cylindric_wedge(zen_below, svfalfa, 10, 10), rtol=2e-5, atol=1e-5)
+        np.testing.assert_allclose(rs_above, cylindric_wedge(zen_above, svfalfa, 10, 10), rtol=2e-5, atol=1e-5)
 
 
 if __name__ == "__main__":

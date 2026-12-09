@@ -8,7 +8,6 @@ use rayon::prelude::*;
 
 const PI: f32 = std::f32::consts::PI;
 const SBC: f32 = 5.67051e-8; // Stefan-Boltzmann constant
-const MIN_SUN_ELEVATION_RAD: f32 = 3.0 * PI / 180.0; // 3° threshold for low sun guard
 
 /// Extract a single shadow bit from a bitpacked shadow matrix.
 /// Shape: (rows, cols, n_pack) where n_pack = ceil(n_patches / 8).
@@ -761,13 +760,15 @@ pub(crate) fn cylindric_wedge_pure_masked(
     let rows = svfalfa.shape()[0];
     let cols = svfalfa.shape()[1];
 
-    // Guard against low sun angles where tan(zen) → infinity
-    let altitude_rad = PI / 2.0 - zen;
-    if altitude_rad < MIN_SUN_ELEVATION_RAD {
+    // The reference evaluates the formula at every sun altitude above the
+    // horizon. As the sun approaches the horizon tan(zen) grows and F_sh
+    // tends to one, which is also the value returned when tan(zen) is not a
+    // positive finite number (sun at or below the horizon, or zen rounded
+    // onto pi/2 in f32).
+    let tan_zen = zen.tan();
+    if !(tan_zen.is_finite() && tan_zen > 0.0) || zen >= PI / 2.0 {
         return Array2::<f32>::ones((rows, cols));
     }
-
-    let tan_zen = zen.tan();
 
     let pixel_results: Vec<f32> = (0..rows * cols)
         .into_par_iter()
@@ -799,8 +800,9 @@ pub(crate) fn cylindric_wedge_pure_masked(
 /// Returns:
 ///     F_sh: Shadow fraction grid (0 = fully sunlit, 1 = fully shaded)
 ///
-/// At very low sun altitudes (< 3°), returns F_sh = 1.0 to avoid
-/// numerical instability from tan(zen) approaching infinity.
+/// Evaluated at every sun altitude above the horizon, as in the reference.
+/// With the sun at or below the horizon it returns F_sh = 1.0, the limit of
+/// the formula.
 #[pyfunction]
 #[allow(non_snake_case)]
 pub fn cylindric_wedge(
