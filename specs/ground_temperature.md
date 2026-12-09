@@ -238,7 +238,8 @@ the previous-step temperature.
 The scheme runs day and night (no night zeroing of Tg).
 
 Initial state comes from `initiate_ground_scheme`: per-class seasonal
-sinusoids of the first day's air temperature series set `Tg`/`Tm`, and the
+sinusoids of the run's air temperature series set `Tg`/`Tm` (first value
+for `Tg`, mean over all timesteps for `Tm`, as in the reference runner), and the
 parameter grids (`C`, `κ`, `a1..a3`) are built from the materials JSON
 (`Heat capacity`, `Thermal_diffusivity`, `OHM_coefficients`, `Tg_ini`/
 `Tm_ini` coefficients). Ground classes 0/1/2/5/6/7 are supported; wall

@@ -92,10 +92,9 @@ def initiate_ground_scheme(
         day_of_year: Day of year of the first timestep.
         ta_series: Air temperatures (deg C). The first value sets the initial
             surface temperature and the mean sets the initial deep-soil
-            temperature. The caller in ``timeseries.py`` passes the first
-            simulated day. The reference runner passes every row of the met
-            file, so on a run longer than one day its mean is taken over the
-            whole period; the two agree for a single day.
+            temperature. The caller in ``timeseries.py`` passes every
+            timestep of the run, as the reference runner passes every row
+            of its met file, so the mean is taken over the whole period.
         latitude: Site latitude in degrees (drives the seasonal sinusoids
             and their hemisphere sign).
 

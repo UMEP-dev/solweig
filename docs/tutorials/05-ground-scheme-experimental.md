@@ -242,7 +242,7 @@ print(f"{len(weather_list)} timesteps: {weather_list[0].datetime} → {weather_l
 ## 3. Run baseline and scheme
 
 Two identical runs; only the two flags differ. The scheme initialises its ground and
-deep-soil temperatures from the first day's air temperature series and carries the
+deep-soil temperatures from the run's air temperature series and carries the
 force-restore state (temperature and heat fluxes) between timesteps.
 
 

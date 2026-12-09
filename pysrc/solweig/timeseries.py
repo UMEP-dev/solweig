@@ -657,20 +657,20 @@ def _calculate_timeseries(
             tile_state.timestep_dec = timestep_dec
 
             # Ground-scheme state (UMEP 2026a, opt-in): parameter grids and
-            # initial temperatures from the first day's Ta series. Carried
+            # initial temperatures from the Ta series of the whole run, as
+            # the reference runner passes every row of its met file. Carried
             # across timesteps like the thermal state (mutated in place).
             tile_gss = None
             if use_ground_scheme:
                 from .components.ground_scheme import initiate_ground_scheme
 
-                first_day = weather_series[0].datetime.date()
-                ta_first_day = [w.ta for w in weather_series if w.datetime.date() == first_day]
+                ta_run = [w.ta for w in weather_series]
                 assert tile_surface.land_cover is not None  # validated before the tile loop
                 tile_gss = initiate_ground_scheme(
                     tile_surface.land_cover,
                     materials,
                     weather_series[0].datetime.timetuple().tm_yday,
-                    ta_first_day,
+                    ta_run,
                     location.latitude,
                 )
             tile_accum = GridAccumulator(
